@@ -8,6 +8,7 @@ enum PlanPriceAdjustment: string
     case Tv = 'tv';
     case Internet = 'internet';
     case SuperNetSinTv = 'super_net_sin_tv';
+    case Micronet = 'micronet';
 
     public static function fromPlanName(string $planName): self
     {
@@ -25,6 +26,11 @@ enum PlanPriceAdjustment: string
             return self::Tv;
         }
 
+        //only MICRONET 10MBPS
+        if (str_contains($normalizedName, 'MICRONET 10MBPS')) {
+            return self::Micronet;
+        }
+
 
 
         return self::Internet;
@@ -36,6 +42,7 @@ enum PlanPriceAdjustment: string
             self::TvCoaxial => 0.0,
             self::Tv => 3.0,
             self::Internet => 4.5,
+            self::Micronet => 9.0,
             self::SuperNetSinTv => 0.0,
         };
     }

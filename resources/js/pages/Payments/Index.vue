@@ -88,6 +88,22 @@
                                             Ver Comprobante
                                         </button>
                                         <button
+                                            v-if="canSendToSerdimpre(item)"
+                                            @click="sendToSerdimpre(item)"
+                                            :disabled="sendingSerdimpreId === item.id || queuedSerdimpreIds.includes(item.id)"
+                                            class="px-3 py-1 bg-amber-600 text-white rounded-md hover:bg-amber-700 transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                                        >
+                                            {{
+                                                sendingSerdimpreId === item.id
+                                                    ? 'Enviando...'
+                                                    : queuedSerdimpreIds.includes(item.id)
+                                                        ? 'En proceso'
+                                                        : item.serdimpre_status === 'review'
+                                                            ? 'Reenviar a Serdimpre'
+                                                            : 'Enviar a Serdimpre'
+                                            }}
+                                        </button>
+                                        <button
                                             @click="viewPayment(item)"
                                             class="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition text-sm"
                                         >
@@ -148,6 +164,24 @@
                                             ]"
                                         >
                                             {{ item.wispro_registered ? 'Verificado' : 'Sin verificar' }}
+                                        </span>
+                                    </div>
+                                </template>
+                                <template v-else-if="column.key === 'serdimpre_status'">
+                                    <div class="flex items-center gap-2">
+                                        <div
+                                            :class="[
+                                                'w-2 h-2 rounded-full',
+                                                getSerdimpreStatusMeta(item).dot
+                                            ]"
+                                        ></div>
+                                        <span
+                                            :class="[
+                                                'text-xs font-medium',
+                                                getSerdimpreStatusMeta(item).text
+                                            ]"
+                                        >
+                                            {{ getSerdimpreStatusMeta(item).label }}
                                         </span>
                                     </div>
                                 </template>
@@ -236,6 +270,7 @@ const columns = [
     { key: 'contact_info', label: 'Contacto' },
     { key: 'verification_status', label: 'Verificación' },
     { key: 'wispro_registered', label: 'Verificado en Wispro' },
+    { key: 'serdimpre_status', label: 'Serdimpre' },
     { key: 'created_at', label: 'Registrado' },
     { key: 'actions', label: 'Acciones' },
 ]
@@ -249,6 +284,8 @@ const wisproRegistered = ref(props.filters?.wispro_registered ?? '')
 const showPaymentDetailsModal = ref(false)
 const showReceiptModal = ref(false)
 const selectedPayment = ref(null)
+const sendingSerdimpreId = ref(null)
+const queuedSerdimpreIds = ref([])
 
 const restoreFilters = () => {
     search.value = ''
@@ -324,6 +361,70 @@ const viewReceipt = (payment) => {
 const handlePaymentUpdate = () => {
     // Recargar la lista de pagos para mostrar el estado actualizado
     submit()
+}
+
+const canSendToSerdimpre = (payment) => {
+    return (
+        Boolean(payment.wispro_registered) &&
+        Boolean(payment.wispro_id) &&
+        !payment.registered_serdimpre &&
+        ['pending', 'review'].includes(payment.serdimpre_status)
+    )
+}
+
+const getSerdimpreStatusMeta = (payment) => {
+    if (payment.registered_serdimpre || payment.serdimpre_status === 'invoiced') {
+        return { label: 'Facturado', dot: 'bg-green-500', text: 'text-green-600' }
+    }
+
+    switch (payment.serdimpre_status) {
+        case 'submitted':
+            return { label: 'Enviado', dot: 'bg-blue-500', text: 'text-blue-600' }
+        case 'processing':
+            return { label: 'Procesando', dot: 'bg-amber-500', text: 'text-amber-600' }
+        case 'review':
+            return { label: 'Revisión', dot: 'bg-red-500', text: 'text-red-600' }
+        default:
+            return { label: 'Pendiente', dot: 'bg-gray-400', text: 'text-gray-600' }
+    }
+}
+
+const sendToSerdimpre = (payment) => {
+    if (
+        !canSendToSerdimpre(payment) ||
+        sendingSerdimpreId.value !== null ||
+        queuedSerdimpreIds.value.includes(payment.id)
+    ) {
+        return
+    }
+
+    const referenceLabel = payment.reference ? ` (Ref. ${payment.reference})` : ''
+    const confirmed = window.confirm(
+        `¿Estás seguro de enviar el pago #${payment.id}${referenceLabel} a Serdimpre?\n\n` +
+        'La factura se enviará en segundo plano y el proceso se completará en unos minutos. ' +
+        'No es necesario esperar en esta pantalla.'
+    )
+
+    if (!confirmed) return
+
+    sendingSerdimpreId.value = payment.id
+
+    router.post(
+        route('payments.register-serdimpre', payment.id),
+        {},
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                if (!queuedSerdimpreIds.value.includes(payment.id)) {
+                    queuedSerdimpreIds.value.push(payment.id)
+                }
+            },
+            onFinish: () => {
+                sendingSerdimpreId.value = null
+            },
+        }
+    )
 }
 
 const exportExcel = () => {

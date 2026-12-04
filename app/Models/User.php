@@ -63,6 +63,17 @@ class User extends Authenticatable
         return preg_replace('/^(?:[A-Za-z]-)+/', '', $value);
     }
 
+    /**
+     * Devuelve la identificación del usuario dejando solo dígitos.
+     *
+     * Quita prefijos como V-, E-, J- y cualquier símbolo o espacio,
+     * formato requerido por el endpoint de consulta de clientes en Serdimpre.
+     */
+    public function getNumericIdentification(): string
+    {
+        return preg_replace('/\D+/', '', (string) ($this->id_number ?? '')) ?? '';
+    }
+
     public function getDueAttribute()
     {
         // Obtener todas las facturas no pagadas completamente

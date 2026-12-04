@@ -170,6 +170,17 @@ const getBankName = (typeBank) => {
                     </div>
                 </div>
 
+                <!-- Error de facturación fiscal (Serdimpre) -->
+                <div
+                    v-if="showAdminActions && payment.error_print_invoice"
+                    class="border-t pt-4"
+                >
+                    <span class="font-medium text-red-600 text-sm">Error de facturación (Serdimpre):</span>
+                    <div class="mt-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 break-words">
+                        {{ payment.error_print_invoice }}
+                    </div>
+                </div>
+
                 <div v-if="payment.image_path" class="border-t pt-4">
                     <span class="font-medium text-muted-foreground">Comprobante:</span>
                     <div class="mt-2">

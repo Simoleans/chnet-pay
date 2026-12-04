@@ -561,7 +561,7 @@ class WisproApiService
      * @param string $comment Comentario del pago
      * @return array
      */
-    public function registerPayment(array $invoiceIds, string $clientId, string $paymentDate, float $amountInUSD, string $comment = '')
+    public function registerPayment(array $invoiceIds, string $clientId, string $paymentDate, float $amountInUSD, string $comment = '') : array
     {
         try {
             $endpoint = '/invoicing/payments';
@@ -581,22 +581,21 @@ class WisproApiService
                 ->retry(2, 1500)
                 ->post($this->baseUrl . $endpoint, $data);
 
-            Log::info('REGISTER PAYMENT wispro: Respuesta recibida', ['response' => $response->json()]);
+            $body = $response->json();
+
+            Log::info('REGISTER PAYMENT wispro: Respuesta recibida', ['response' => $body]);
 
             if ($response->successful()) {
-                //enable contract
-                //$contractId = $this->getClientContracts($clientId);
-                //$this->activateContract($contractId['data']['data'][0]['id']);
                 return [
                     'success' => true,
-                    'data' => $response->json()
+                    'data' => $body
                 ];
             }
 
             return [
                 'success' => false,
                 'error' => 'Error en la respuesta de la API: ' . $response->status(),
-                'message' => $response->json()['message'] ?? 'Error desconocido'
+                'message' => data_get($body, 'message') ?? data_get($body, 'error') ?? 'Error desconocido (cuerpo vacío)'
             ];
 
         } catch (\Exception $e) {
@@ -665,6 +664,57 @@ class WisproApiService
         }
     }
 
+    
+    /**
+     * Obtiene un pago desde Wispro utilizando su UUID.
+     *
+     * No depende de PaymentWispro ni de la sincronización local.
+     */
+    public function getPaymentById(string $paymentId): array
+    {
+        try {
+            $endpoint = '/invoicing/payments/' . $paymentId;
+
+            $response = Http::withHeaders($this->getHeaders())
+                ->connectTimeout(15)
+                ->timeout(90)
+                ->retry(3, 2000, function ($exception) {
+                    return $exception instanceof ConnectionException;
+                })
+                ->get($this->baseUrl . $endpoint);
+
+            if ($response->successful()) {
+                return [
+                    'success' => true,
+                    'data' => $response->json(),
+                ];
+            }
+
+            Log::warning('Wispro: error al consultar pago', [
+                'payment_id' => $paymentId,
+                'status' => $response->status(),
+            ]);
+
+            return [
+                'success' => false,
+                'error' => 'Error HTTP ' . $response->status(),
+                'data' => null,
+            ];
+        } catch (\Exception $exception) {
+            Log::error('Wispro: error de conexión al consultar pago', [
+                'payment_id' => $paymentId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return [
+                'success' => false,
+                'error' => $exception->getMessage(),
+                'data' => null,
+            ];
+        }
+    }
+
+
     public function getPayments(
         $from = null,
         $page = 1,
@@ -728,6 +778,11 @@ class WisproApiService
             $endpoint = '/invoicing/invoices/' . $invoiceId;
 
             $response = Http::withHeaders($this->getHeaders())
+                ->connectTimeout(15)
+                ->timeout(90)
+                ->retry(3, 2000, function ($exception) {
+                    return $exception instanceof ConnectionException;
+                })
                 ->get($this->baseUrl . $endpoint);
 
             if ($response->successful()) {

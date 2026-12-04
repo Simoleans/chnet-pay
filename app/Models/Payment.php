@@ -22,6 +22,12 @@ class Payment extends Model
         'verify_payments',
         'wispro_registered',
         'type_bank',
+        'wispro_id',
+        'wispro_public_id',
+        'registered_serdimpre',
+        'serdimpre_status',
+        'serdimpre_registered_at',
+        'error_print_invoice',
     ];
 
     protected $casts = [

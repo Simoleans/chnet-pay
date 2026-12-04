@@ -6,6 +6,7 @@ use App\Models\Payment;
 use App\Models\BcvRate;
 use App\Helpers\BncHelper;
 use App\Exports\PaymentsExport;
+use App\Jobs\RegisterSerdimpreJob;
 use App\Services\WisproApiService;
 use App\Http\Requests\SendC2PRequest;
 use App\Http\Requests\ValidatePaymentRequest;
@@ -70,6 +71,10 @@ class PaymentController extends Controller
                 'image_path' => $payment->image_path,
                 'verify_payments' => $payment->verify_payments,
                 'wispro_registered' => $payment->wispro_registered,
+                'wispro_id' => $payment->wispro_id,
+                'registered_serdimpre' => (bool) $payment->registered_serdimpre,
+                'serdimpre_status' => $payment->serdimpre_status ?? 'pending',
+                'error_print_invoice' => $payment->error_print_invoice,
                 'type_bank' => $payment->type_bank,
             ];
         });
@@ -429,6 +434,36 @@ class PaymentController extends Controller
     }
 
     /**
+     * Encola manualmente el envío de un pago a Serdimpre (solo administradores).
+     */
+    public function registerInSerdimpre(Payment $payment)
+    {
+        if ($payment->registered_serdimpre || $payment->serdimpre_status === 'invoiced') {
+            return back()->with('error', 'Este pago ya fue facturado en Serdimpre.');
+        }
+
+        if (!$payment->wispro_registered || empty($payment->wispro_id)) {
+            return back()->with('error', 'El pago debe estar registrado en Wispro antes de enviarlo a Serdimpre.');
+        }
+
+        if (in_array($payment->serdimpre_status, ['processing', 'submitted'], true)) {
+            return back()->with('error', 'Este pago ya está en proceso o fue enviado a Serdimpre.');
+        }
+
+        // Si estaba en revisión o tenía error previo, limpiamos antes de encolar de nuevo.
+        if ($payment->serdimpre_status !== 'pending' || $payment->error_print_invoice !== null) {
+            $payment->update([
+                'serdimpre_status'    => 'pending',
+                'error_print_invoice' => null,
+            ]);
+        }
+
+        RegisterSerdimpreJob::dispatch($payment->id);
+
+        return back()->with('success', 'El envío a Serdimpre está en proceso y se completará en unos minutos.');
+    }
+
+    /**
      * Registra el pago en Wispro y retorna el resultado.
      */
     private function registerPaymentInWispro(Payment $payment): array
@@ -751,8 +786,19 @@ class PaymentController extends Controller
                     );
 
                     if ($wisproPaymentResponse['success']) {
-                        $payment->update(['wispro_registered' => true]);
+                        $wisproId = data_get($wisproPaymentResponse, 'data.data.id');
 
+                        $payment->update([
+                            'wispro_registered' => true,
+                            'wispro_id'         => $wisproId,
+                            'wispro_public_id'  => data_get($wisproPaymentResponse, 'data.data.public_id'),
+                        ]);
+
+                        // Encolamos el envío fiscal a Serdimpre solo si Wispro devolvió
+                        // el UUID del pago (se usa como IdPersonalizado para evitar duplicados).
+                        if (!empty($wisproId)) {
+                            RegisterSerdimpreJob::dispatch($payment->id);
+                        }
                     } else {
                         Log::error('VALIDATE P2P: Error al registrar pago en Wispro', [
                             'invoice_ids' => $wisproIds,
